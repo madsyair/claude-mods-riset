@@ -4,7 +4,7 @@ Dua mod Claude Code untuk riset statistika, sains data, dan machine learning.
 
 | Mod | Fungsi |
 |---|---|
-| [estafet](estafet/README.md) | Alur riset lintas sesi: literatur → rencana → olah data / koding → analisis → telaah hasil → tulis → telaah tulisan. Peran per sesi, mode kerja (hemat sampai maksimal), serah-terima yang membangunkan sesi penerima, gerbang mutu (harness) yang dijalankan kode, dan sembilan subagen penelaah spesialis. |
+| [estafet](estafet/README.md) | Alur lintas sesi untuk riset (literatur sampai telaah tulisan) dan buku ajar (perencanaan, penulisan bab, ulasan, gaya, kunci jawaban, penerbitan). Peran per sesi, mode kerja (hemat sampai maksimal), serah-terima yang membangunkan sesi penerima, gerbang mutu (harness) yang dijalankan kode, dan 25 subagen penelaah spesialis. |
 | [penjaga-token](penjaga-token/README.md) | Menolak pembacaan folder terlarang (`archive/`, `old/`, `backup/`, `draft-lama/`, `project_memory/references/`) dan pembacaan utuh berkas lebih dari 500 baris. |
 
 ## Pemasangan

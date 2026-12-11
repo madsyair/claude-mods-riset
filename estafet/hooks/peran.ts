@@ -1,8 +1,20 @@
-import type { EstafetMode, EstafetPeran } from '../types'
+import type { EstafetAlur, EstafetMode, EstafetPeran } from '../types'
 
 export const SEMUA_PERAN: readonly EstafetPeran[] = [
-  'literatur', 'rencana', 'olahdata', 'koding', 'analisis', 'telaah-hasil', 'tulis', 'telaah-tulisan', 'bebas',
+  'literatur', 'rencana', 'olahdata', 'koding', 'analisis', 'telaah-hasil', 'tulis', 'telaah-tulisan',
+  'perencana-buku', 'penulis', 'telaah-bab', 'gaya', 'kunci', 'penerbitan', 'bebas',
 ]
+export const SEMUA_ALUR: readonly EstafetAlur[] = ['riset', 'buku-ajar']
+
+/** The roles of each pipeline, in their usual order. */
+export const ALUR: Record<EstafetAlur, readonly EstafetPeran[]> = {
+  riset: ['literatur', 'rencana', 'olahdata', 'koding', 'analisis', 'telaah-hasil', 'tulis', 'telaah-tulisan', 'bebas'],
+  'buku-ajar': ['literatur', 'perencana-buku', 'penulis', 'telaah-bab', 'gaya', 'kunci', 'penerbitan', 'bebas'],
+}
+
+/** Points a role at its file in the buku-ajar skill, when that skill is installed. */
+const skillBuku = (berkas: string) =>
+  `Bila skill buku-ajar terpasang, muat Skill("buku-ajar") dan ikuti berkas perannya (${berkas}), termasuk daftar periksa dan kriteria lulusnya; aturan di sini ringkasannya.`
 export const SEMUA_MODE: readonly EstafetMode[] = ['hemat', 'standar', 'teliti', 'maksimal']
 
 type InfoPeran = {
@@ -19,13 +31,15 @@ export const PERAN: Record<EstafetPeran, InfoPeran> = {
   literatur: {
     label: 'Peneliti studi literatur',
     modeBawaan: 'teliti',
-    lanjut: ['rencana'],
+    lanjut: ['rencana', 'perencana-buku'],
     isPenelaah: true,
     aturan:
       'Lakukan studi literatur sebelum riset dimulai: cari dan saring sumber primer (Skill("literature-review"), Skill("research-lookup"), Skill("citation-management")), ' +
       'petakan metode yang sudah dipakai, temuan kunci beserta angkanya, data yang dipakai, dan celah riset. Setiap klaim disertai sitasi yang sudah diverifikasi (DOI/URL); ' +
       'jangan mengarang rujukan. PDF jurnal panjang diserahkan ke Gemini sesuai Skill("gemini-claude-collab"). ' +
-      'Tulis ringkasan ke project_memory/literatur/ (matriks literatur, celah, usulan pertanyaan riset) dan berkas .bib, lalu serahkan ke rencana.',
+      'Tulis ringkasan ke project_memory/literatur/ (matriks literatur, celah, usulan pertanyaan riset) dan berkas .bib, lalu serahkan ke peran perencana. ' +
+      'Untuk buku ajar: setiap klaim yang akan disitasi masuk registri (referensi.json) dengan kutipan verbatim dari teks yang benar-benar dibuka. ' +
+      skillBuku('agents/03-peninjau-literatur.md'),
   },
   rencana: {
     label: 'Perencana riset',
@@ -95,6 +109,73 @@ export const PERAN: Record<EstafetPeran, InfoPeran> = {
       'Telaah naskah dengan subagen penelaah spesialis (daftar di bawah), paralel lewat alat Agent, masing-masing dengan naskah, berkas hasil, dan .bib. ' +
       'Verifikasi sendiri setiap temuan kritis. Jangan menyunting naskah; tulis laporan gabungan ke code_reviews/.',
   },
+  'perencana-buku': {
+    label: 'Perencana dan perancang buku ajar',
+    modeBawaan: 'teliti',
+    lanjut: ['penulis', 'literatur'],
+    isPenelaah: false,
+    aturan:
+      'Susun brief (00-brief.md: pembaca sasaran dan tiga profil uji, capaian pembelajaran, peta satu topik satu pemilik), KEPUTUSAN-RANCANGAN.md, rancangan rinci, dan kerangka per bab. ' +
+      'Setiap subbab di kerangka memuat enam unsur: pertanyaan wajar pembaca, penjelasan tanpa notasi, intuisi → rumus, angka dari kode dan tafsirnya, kapan gagal, dan uji jelaskan-ulang; latihan harus dapat dijawab pasti. ' +
+      'Sebelum menyerahkan, jalankan subagen pakar buku ajar untuk telaah rancangan. Bab pertama butuh persetujuan penulis buku (pengguna) sebelum diserahkan ke penulis. Jangan menulis isi bab. ' +
+      skillBuku('agents/01-perencana-naskah.md, agents/02-perancang-kerangka.md'),
+  },
+  penulis: {
+    label: 'Penulis bab',
+    modeBawaan: 'standar',
+    lanjut: ['telaah-bab', 'kunci'],
+    isPenelaah: false,
+    aturan:
+      'Tulis babXX.qmd dari kerangkanya. Setiap angka dihitung kode buku, setiap klaim bersitasi dari registri, sapaan "kita", subjudul bukan kalimat tanya, istilah asing dimiringkan dan dijelaskan pada kemunculan pertama. ' +
+      'Jalankan mcp__estafet__uji dengan param buku dan bab sampai LULUS (paling banyak 6 percobaan per gerbang, lalu eskalasi). ' +
+      'Saat menindaklanjuti ulasan: periksa dulu setiap temuan isi (hitung ulang, cek registri), terapkan yang benar, tulis "tidak diterapkan" beserta bukti untuk yang keliru, di bagian ## Tindak lanjut pada berkas ulasan. ' +
+      'Untuk buku multidisiplin, ikuti peran penulis ahli bidang dan penulis pemadu. Jangan menjalankan render buku atau mengubah _quarto.yml dan harness/. ' +
+      skillBuku('agents/04-penulis.md, atau 04a/04b untuk buku multidisiplin; 14-penyunting-soal.md untuk temuan soal'),
+  },
+  'telaah-bab': {
+    label: 'Editor ulasan bab',
+    modeBawaan: 'teliti',
+    lanjut: ['gaya', 'penulis', 'perencana-buku'],
+    isPenelaah: true,
+    aturan:
+      'Anda editor ulasan (peran 09). Jalankan subagen peninjau berkonteks bersih secara paralel; pembaca pemula independen WAJIB untuk setiap bab. ' +
+      'Peninjau menulis ulasan/babXX-<peran>.md; Anda memutuskan setiap temuan di ulasan/babXX-editor.md. Paling banyak 3 putaran ulasan per bab; ' +
+      'MAYOR yang bertahan, perbaikan yang membuka MAYOR baru dua kali, atau temuan yang menyentuh rancangan dieskalasi ke penulis buku (pengguna). Jangan menyunting naskah. ' +
+      skillBuku('agents/09-editor.md'),
+  },
+  gaya: {
+    label: 'Penyunting dan penerap gaya',
+    modeBawaan: 'standar',
+    lanjut: ['penerbitan', 'penulis'],
+    isPenelaah: false,
+    aturan:
+      'Bab yang lolos ulasan masuk tahap gaya: jalankan subagen penyunting gaya (konteks bersih) yang menulis gaya/babXX.qmd dan ulasan/babXX-gaya.md, ' +
+      'lalu Anda sebagai penerap revisi (agen yang berbeda dari penyunting) membandingkan, memeriksa bahwa makna tidak bergeser, dan menerapkannya ke babXX.qmd; istilah baru masuk glosarium. ' +
+      'Gerbang: harness draf dan --tahap akhir harus LULUS. Paling banyak 2 putaran; tulis ulang yang menggeser makna dua kali dieskalasi. ' +
+      skillBuku('agents/22-penyunting-gaya-buku-ajar.md (subagen) dan agents/23-penerap-revisi-gaya.md (Anda)'),
+  },
+  kunci: {
+    label: 'Pembuat kunci jawaban',
+    modeBawaan: 'standar',
+    lanjut: ['penulis'],
+    isPenelaah: false,
+    aturan:
+      'Tulis kunci-<buku>/kunci-babXX.qmd: setiap latihan punya pembahasan, Jawaban akhir, dan rubrik berjumlah 10; angka dari kode. ' +
+      'Soal induk yang tidak dapat dijawab pasti dicatat di temuan-soal.md dan dikirim ke penulis dengan mcp__estafet__kirim jenis "permintaan"; jangan menyunting bab induk. ' +
+      'Setelah soal diperbaiki, sesuaikan kunci, lalu minta pemeriksa kunci independen. ' +
+      skillBuku('agents/13-pembuat-kunci-jawaban.md'),
+  },
+  penerbitan: {
+    label: 'Orkestrator render dan editor penerbitan',
+    modeBawaan: 'teliti',
+    lanjut: ['penulis', 'gaya'],
+    isPenelaah: false,
+    aturan:
+      'Hanya peran ini yang menjalankan render buku dan mengubah _quarto.yml: render berurutan, satu buku sekali jalan, PDF dan Word dalam satu quarto render, lalu gerbang render (mcp__estafet__uji). ' +
+      'Periksa anatomi dan tipografi buku, jalankan subagen editor penerbitan untuk keputusan siap terbit; perbaikan mekanis diterapkan di sini, perbaikan substansi dikirim ke penulis. ' +
+      'Paling banyak 2 putaran; keputusan produksi (ISBN, penerbit, versi terbit) diserahkan ke pengguna. ' +
+      skillBuku('agents/00-orkestrator.md dan agents/24-editor-penerbitan.md'),
+  },
   bebas: {
     label: 'Tanpa peran',
     modeBawaan: 'standar',
@@ -134,9 +215,15 @@ const ATURAN_VONIS =
   'Kirim dengan mcp__estafet__kirim jenis "vonis" beserta vonis terstruktur: ACCEPT ke peran berikutnya, MODIFY ke peran yang mengerjakan, REJECT ke rencana.'
 
 /** The rules block the model reads when the session's role or mode changes. */
-export const describeRules = (peran: EstafetPeran, mode: EstafetMode, spesialis: readonly string[] = []): string => {
+export const describeRules = (
+  peran: EstafetPeran,
+  mode: EstafetMode,
+  spesialis: readonly string[] = [],
+  alur: EstafetAlur = 'riset',
+): string => {
   const info = PERAN[peran]
-  const lanjut = info.lanjut.length === 0 ? '' : ` Biasanya diserahkan ke: ${info.lanjut.join(', ')}.`
+  const next = info.lanjut.filter(p => ALUR[alur].includes(p))
+  const lanjut = next.length === 0 ? '' : ` Biasanya diserahkan ke: ${next.join(', ')}.`
   const tim =
     spesialis.length === 0
       ? ''
@@ -144,13 +231,16 @@ export const describeRules = (peran: EstafetPeran, mode: EstafetMode, spesialis:
         (mode === 'maksimal' ? ' Mode maksimal: jalankan semuanya, ditambah agen penelaah umum sebagai pemeriksa kedua.' : '') +
         ` ${ATURAN_VONIS}`
   const kirim = peran === 'bebas' ? '' : ` ${ATURAN_KIRIM}`
-  return `[estafet] Sesi ini berperan ${peran} (${info.label}). ${info.aturan}${tim}${lanjut}${kirim} ${MODE[mode].aturan}`
+  return `[estafet] Alur ${alur}. Sesi ini berperan ${peran} (${info.label}). ${info.aturan}${tim}${lanjut}${kirim} ${MODE[mode].aturan}`
 }
 
 /** Review roles must answer with a verdict. */
-export const isReviewRole = (peran: EstafetPeran) => peran === 'telaah-hasil' || peran === 'telaah-tulisan'
+export const isReviewRole = (peran: EstafetPeran) =>
+  peran === 'telaah-hasil' || peran === 'telaah-tulisan' || peran === 'telaah-bab'
 
-const REPORT_AREAS = ['project_memory', 'code_reviews', 'reviews']
+const REPORT_AREAS = ['project_memory', 'code_reviews', 'reviews', 'ulasan']
+/** In a textbook, only these roles change the book's Quarto project file. */
+const QUARTO_OWNERS: readonly EstafetPeran[] = ['penerbitan', 'perencana-buku', 'bebas']
 const RAW_DATA = [['data', 'raw'], ['data', 'mentah'], ['data-raw']]
 
 const segmentsOf = (path: string) => path.split(/[\\/]+/).filter(s => s !== '' && s !== '.')
@@ -162,8 +252,11 @@ export const isRawData = (path: string): boolean => {
 }
 
 /** Why this role may not write the path, or undefined when it may. */
-export const refuseWrite = (peran: EstafetPeran, path: string): string | undefined => {
+export const refuseWrite = (peran: EstafetPeran, path: string, alur: EstafetAlur = 'riset'): string | undefined => {
   if (isRawData(path)) return `${path} adalah data mentah; tidak ada peran yang boleh mengubahnya. Simpan hasil olahan di folder lain.`
+  if (alur === 'buku-ajar' && segmentsOf(path).at(-1) === '_quarto.yml' && !QUARTO_OWNERS.includes(peran)) {
+    return `_quarto.yml hanya diubah peran penerbitan (atau perencana-buku saat menyiapkan proyek). Kirim permintaan ke penerbitan lewat mcp__estafet__kirim.`
+  }
   if (!PERAN[peran].isPenelaah) return undefined
   if (segmentsOf(path).some(seg => REPORT_AREAS.includes(seg))) return undefined
   return `peran ${peran} hanya menulis laporan di ${REPORT_AREAS.join('/, ')}/. Serahkan perubahan ${path} ke peran lain lewat mcp__estafet__kirim, atau ganti peran dengan /peran.`

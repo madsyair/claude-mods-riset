@@ -7,8 +7,8 @@ import type { EstafetPeran } from '../types'
 export type Spesialis = {
   /** Registered as estafet:<nama>. Lowercase letters, digits and dashes. */
   nama: string
-  /** Which review role runs it. */
-  untuk: Extract<EstafetPeran, 'telaah-hasil' | 'telaah-tulisan'>[]
+  /** Which roles run it. */
+  untuk: PeranPemanggil[]
   model: 'haiku' | 'sonnet' | 'opus'
   /** One line: what it judges. Shown to the model choosing whom to run. */
   fokus: string
@@ -20,6 +20,103 @@ export type Spesialis = {
   skill?: string[]
   /** Run it in every mode, even hemat. */
   isInti?: boolean
+  /** Its role file in the buku-ajar skill, read when that skill is installed. */
+  berkasSkill?: string
+  /**
+   * Where it writes its report (babXX stands for the chapter). Set: it may write
+   * that report, within the calling role's write rules. Unset: it only reads.
+   */
+  keluaran?: string
+}
+
+/** Roles that run specialist subagents. */
+export const PERAN_PEMANGGIL = ['telaah-hasil', 'telaah-tulisan', 'telaah-bab', 'perencana-buku', 'gaya', 'penerbitan'] as const
+export type PeranPemanggil = (typeof PERAN_PEMANGGIL)[number]
+
+/** Reviewers of a textbook chapter: the buku-ajar skill's roles 05–25 as subagents. */
+function SPESIALIS_BUKU(): Spesialis[] {
+  const bab = (
+    nama: string, nomor: string, model: Spesialis['model'], fokus: string, periksa: string, bukan: string,
+    extra: Partial<Spesialis> = {},
+  ): Spesialis => ({
+    nama, untuk: ['telaah-bab'], model, fokus, periksa, bukan,
+    berkasSkill: `agents/${nomor}.md`, keluaran: `ulasan/babXX-${nama.replace(/^buku-/, '')}.md`, ...extra,
+  })
+  return [
+    bab('buku-reviewer-isi', '05-reviewer-isi', 'opus',
+      'Klaim dan angka seluruh bab: setiap angka dihitung ulang dari kode buku, setiap klaim cocok dengan kutipan verbatim di registri.',
+      'hitung ulang angka di subfolder scratchpad sendiri, cocokkan setiap sitasi dengan registri klaim, tafsir angka benar dengan satuan dan ketidakpastian, status data (riil/sintetis/simulasi) disebut.',
+      'bahasa, gaya, penurunan rumus.', { isInti: true }),
+    bab('buku-reviewer-rumus', '06-reviewer-rumus', 'opus',
+      'Rumus dan statistika matematis: penurunan, asumsi, notasi, tipografi rumus.',
+      'setiap langkah penurunan sah, asumsi teorema terpenuhi, simbol didefinisikan sebelum dipakai dan konsisten antarbab, rumus sebagai bagian kalimat, periksa numerik bila mungkin.',
+      'bahasa prosa, kode, pedagogi.', { isInti: true }),
+    bab('buku-reviewer-bahasa', '07-reviewer-bahasa', 'sonnet',
+      'Bahasa: EYD V, kalimat efektif, istilah dan padanannya menurut konteks, pola tulisan mesin.',
+      'ejaan, tanda baca, kata baku, kalimat efektif, satu istilah baru per kalimat, istilah asing dimiringkan dan dijelaskan pada kemunculan pertama, padanan sesuai makna kalimat, frasa klise.',
+      'kebenaran isi, rumus, kode.', { isInti: true, skill: ['eyd', 'humanizer-id'] }),
+    bab('buku-reviewer-kode', '08-reviewer-kode', 'opus',
+      'Kode buku: berjalan, benar, keluarannya sama dengan yang ditafsirkan teks, terbaca mahasiswa.',
+      'jalankan kode bab di scratchpad sendiri, cocokkan keluaran dengan angka di teks, seed eksplisit, lebar kode dan keluaran, lampiran kode mandiri, gaya pemrograman yang layak dicontoh.',
+      'bahasa, pedagogi.', { isInti: true, skill: ['prinsip-pemrograman'] }),
+    bab('buku-pembaca-pemula', '10-pembaca-pemula', 'sonnet',
+      'Pembaca pemula independen (WAJIB per bab): di mana mahasiswa tersandung.',
+      'baca sebagai mahasiswa sasaran tanpa pengetahuan lanjut; catat istilah yang belum dijelaskan, lompatan penalaran, rumus tanpa intuisi, contoh yang tidak jelas; coba jelaskan ulang setiap subbab dengan kalimat sederhana dan tandai yang gagal. Temuan MAYOR/MINOR.',
+      'menilai kebenaran teknis secara mendalam.', { isInti: true }),
+    bab('buku-pembaca-menengah', '11-pembaca-menengah', 'sonnet',
+      'Pembaca menengah: alur, kedalaman, dan kesinambungan antarsubbab.',
+      'baca sebagai mahasiswa yang sudah menguasai prasyarat; catat bagian yang bertele-tele atau terlalu dangkal, jembatan antarbab, latihan yang tidak menguji tujuan.',
+      'ejaan, kode.'),
+    bab('buku-pembaca-mahir', '12-pembaca-mahir', 'sonnet',
+      'Pembaca mahir: ketelitian konsep dan penyederhanaan yang menyesatkan.',
+      'baca sebagai dosen atau peneliti; catat penyederhanaan yang menjadi keliru, batas analogi yang tidak disebut, kasus kegagalan metode yang terlewat.',
+      'ejaan, tata letak.'),
+    bab('buku-reviewer-pemodelan', '16-reviewer-pemodelan-statistik', 'opus',
+      'Pemodelan statistik: spesifikasi model, prior, diagnostik, pemeriksaan model, tafsir.',
+      'model sesuai data dan tujuan, prior beralasan, diagnostik MCMC dilaporkan dan dibaca benar, pemeriksaan prediktif, perbandingan model adil, tafsir parameter tepat.',
+      'bahasa, gaya.', { skill: ['bayesian-workflow'] }),
+    bab('buku-reviewer-ml', '17-reviewer-machine-learning', 'opus',
+      'Machine learning: pembagian data, kebocoran, metrik, validasi, tafsir model.',
+      'pembagian latih/uji sebelum preprocessing yang belajar dari data, validasi silang benar, metrik sesuai tujuan dengan ketidakpastian, pembanding wajar, klaim tentang model tidak berlebihan.',
+      'bahasa, gaya.'),
+    bab('buku-reviewer-survei', '18-reviewer-statistika-resmi', 'opus',
+      'Statistika resmi dan data survei: desain sampling, bobot, estimasi varians, konsep dan definisi resmi.',
+      'bobot dan desain survei dipakai, varians memperhitungkan desain, definisi indikator sesuai sumber resmi, tingkat penyajian sesuai keterwakilan sampel.',
+      'bahasa, gaya.', { skill: ['analisis-data'] }),
+    bab('buku-reviewer-domain', '19-reviewer-domain-terapan', 'opus',
+      'Ahli domain terapan (ekonomi, kesehatan, spasial, dan lainnya sesuai buku): kebenaran substansi bidang.',
+      'istilah dan konsep bidang benar, contoh dan tafsir masuk akal bagi praktisi bidang, data bidang dipakai dengan benar. Sebutkan bidang yang Anda telaah di awal laporan.',
+      'statistika matematis, bahasa.'),
+    bab('buku-reviewer-pedagogi', '20-reviewer-pedagogi', 'sonnet',
+      'Pedagogi dan keterbacaan: tujuan pembelajaran, urutan, beban kognitif, latihan.',
+      'setiap subbab dibuka pertanyaan wajar pembaca, intuisi sebelum rumus, satu konsep baru per langkah, contoh konteks Indonesia, latihan selaras tujuan dan bertingkat, rangkuman menutup tujuan.',
+      'kebenaran rumus, kode.'),
+    {
+      nama: 'buku-pakar-buku-ajar', untuk: ['telaah-bab', 'perencana-buku', 'penerbitan'], model: 'opus',
+      fokus: 'Pakar pendidikan dan penulisan buku ajar: kelayakan rancangan (T1), bab (T2), dan buku utuh (T3).',
+      periksa: 'kesesuaian dengan capaian pembelajaran dan pembaca sasaran, struktur bab (pengantar menarik, subbab ringkas, rangkuman), kesiapan latihan untuk kunci jawaban, keseimbangan teori-contoh-latihan, rekomendasi kelayakan.',
+      bukan: 'ejaan per kata, penurunan rumus rinci.',
+      berkasSkill: 'agents/21-penelaah-pakar-buku-ajar.md', keluaran: 'ulasan/babXX-telaah.md (rancangan: ulasan/telaah-rancangan.md; buku utuh: ulasan/telaah-buku.md)', isInti: true,
+    },
+    bab('buku-pemeriksa-seri', '25-pemeriksa-seri', 'opus',
+      'Konsistensi seri: definisi, istilah, notasi, dan rujuk silang antarbab dan antarbuku.',
+      'definisi tidak bertentangan dengan bab atau buku lain, istilah dan notasi sama dengan registri seri, rujuk silang menunjuk ke tempat yang benar, jembatan istilah antarbab ada.',
+      'gaya kalimat, kode.'),
+    {
+      nama: 'buku-penyunting-gaya', untuk: ['gaya'], model: 'sonnet',
+      fokus: 'Penyunting gaya buku ajar (konteks bersih): telaah dan tulis ulang komunikatif, semi-formal, sapaan "kita".',
+      periksa: 'tulis ulang bab ke gaya/babXX.qmd tanpa mengubah makna, angka, rumus, dan kode: kalimat pendek, istilah dijelaskan langsung, sitasi seperlunya, pengantar menarik, subbab ringkas, rangkuman; catat setiap perubahan bermakna di ulasan/babXX-gaya.md.',
+      bukan: 'mengubah substansi, angka, atau rumus; menyunting babXX.qmd langsung.',
+      berkasSkill: 'agents/22-penyunting-gaya-buku-ajar.md', keluaran: 'gaya/babXX.qmd dan ulasan/babXX-gaya.md', skill: ['eyd', 'humanizer-id'], isInti: true,
+    },
+    {
+      nama: 'buku-editor-penerbitan', untuk: ['penerbitan'], model: 'sonnet',
+      fokus: 'Editor penerbitan buku utuh: keputusan siap terbit.',
+      periksa: 'anatomi buku (prakata, hak cipta, daftar isi, glosarium, indeks, daftar pustaka, riwayat hidup), tipografi dan tata letak PDF dan Word, konsistensi lintas bab, lembar gaya, daftar periksa produksi; pisahkan perbaikan mekanis dari substansi.',
+      bukan: 'menilai ulang substansi bab yang sudah lolos ulasan.',
+      berkasSkill: 'agents/24-editor-penerbitan.md', keluaran: 'ulasan/editor-penerbitan.md', isInti: true,
+    },
+  ]
 }
 
 export const SPESIALIS_BAWAAN: Spesialis[] = [
@@ -110,6 +207,7 @@ export const SPESIALIS_BAWAAN: Spesialis[] = [
     bukan: 'kebenaran model, bahasa.',
     skill: ['prinsip-pemrograman'],
   },
+  ...SPESIALIS_BUKU(),
 ]
 
 const NAMA_SAH = /^[a-z0-9]+(-[a-z0-9]+)*$/
@@ -117,7 +215,9 @@ const NAMA_SAH = /^[a-z0-9]+(-[a-z0-9]+)*$/
 /** Why a specialist entry is malformed, or undefined when it is sound. */
 export const checkSpesialis = (s: Partial<Spesialis>): string | undefined => {
   if (typeof s.nama !== 'string' || !NAMA_SAH.test(s.nama)) return `nama "${String(s.nama)}" harus huruf kecil, angka, dan tanda hubung.`
-  if (!Array.isArray(s.untuk) || s.untuk.length === 0 || s.untuk.some(u => u !== 'telaah-hasil' && u !== 'telaah-tulisan')) return `${s.nama}: untuk harus berisi telaah-hasil dan/atau telaah-tulisan.`
+  if (!Array.isArray(s.untuk) || s.untuk.length === 0 || s.untuk.some(u => !(PERAN_PEMANGGIL as readonly string[]).includes(u))) {
+    return `${s.nama}: untuk harus berisi satu atau lebih dari ${PERAN_PEMANGGIL.join(', ')}.`
+  }
   if (!['haiku', 'sonnet', 'opus'].includes(String(s.model))) return `${s.nama}: model harus haiku, sonnet, atau opus.`
   for (const f of ['fokus', 'periksa', 'bukan'] as const) if (typeof s[f] !== 'string' || s[f] === '') return `${s.nama}: ${f} wajib diisi.`
   return undefined
@@ -131,11 +231,16 @@ export const mergeSpesialis = (bawaan: Spesialis[], proyek: Spesialis[]): Spesia
 
 export const agentPrompt = (s: Spesialis): string =>
   [
-    `Anda penelaah spesialis riset dengan fokus: ${s.fokus}`,
+    `Anda penelaah spesialis dengan fokus: ${s.fokus}`,
+    s.berkasSkill === undefined
+      ? ''
+      : `Bila skill buku-ajar terpasang, muat Skill("buku-ajar") dan ikuti berkas peran ${s.berkasSkill} di folder skill itu (langkah, daftar periksa, format laporan); instruksi di bawah adalah ringkasannya bila skill tidak ada.`,
     `Periksa: ${s.periksa}`,
     `Bukan bagian Anda (ditelaah spesialis lain): ${s.bukan}`,
     s.skill === undefined || s.skill.length === 0 ? '' : `Muat dulu skill: ${s.skill.map(k => `Skill("${k}")`).join(', ')}.`,
-    'Anda hanya membaca. Jangan mengubah berkas apa pun; Bash hanya untuk membaca, mencari, dan menjalankan pemeriksaan kecil.',
+    s.keluaran === undefined
+      ? 'Anda hanya membaca. Jangan mengubah berkas apa pun; Bash hanya untuk membaca, mencari, dan menjalankan pemeriksaan kecil.'
+      : `Tulis hasil Anda ke ${s.keluaran} (ganti babXX dengan bab yang ditelaah) dan jangan mengubah berkas lain; Bash hanya untuk membaca, mencari, dan menjalankan pemeriksaan kecil di scratchpad.`,
     'Setiap temuan menyebut lokasi tepat (berkas:baris atau bagian) dan bukti. Jangan menebak: bila tidak bisa memastikan, tulis sebagai pertanyaan.',
     'Jawab dengan JSON saja: {"usulan": "ACCEPT"|"MODIFY"|"REJECT", "temuan": [{"tingkat": "kritis"|"mayor"|"minor", "isi": "...", "lokasi": "...", "saran": "..."}]}.',
     'kritis = hasil atau klaim utama salah; mayor = harus diperbaiki sebelum lanjut; minor = perbaikan kecil.',
@@ -143,4 +248,8 @@ export const agentPrompt = (s: Spesialis): string =>
 
 /** Specialists a review role runs in a mode: hemat runs only the core ones. */
 export const spesialisFor = (list: Spesialis[], peran: EstafetPeran, isHemat: boolean) =>
-  list.filter(s => (s.untuk as EstafetPeran[]).includes(peran) && (!isHemat || s.isInti === true))
+  list.filter(s => (s.untuk as readonly EstafetPeran[]).includes(peran) && (!isHemat || s.isInti === true))
+
+/** Tools a specialist may not use: every one keeps off kirim; a reader keeps off writes too. */
+export const disallowedFor = (s: Spesialis): string[] =>
+  s.keluaran === undefined ? ['Edit', 'Write', 'NotebookEdit', 'mcp__estafet__kirim'] : ['NotebookEdit', 'mcp__estafet__kirim']

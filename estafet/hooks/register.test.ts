@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { checkSpesialis, mergeSpesialis, SPESIALIS_BAWAAN, spesialisFor } from './agen'
-import { isChangingCommand, isHarnessWrite, parseHarness, refuseByGate } from './harness'
+import { checkSpesialis, disallowedFor, mergeSpesialis, SPESIALIS_BAWAAN, spesialisFor } from './agen'
+import { fillCommand, isChangingCommand, isHarnessWrite, parseHarness, refuseByGate } from './harness'
 import { addMessage, checkVonis, PAPAN_KOSONG, setRead, unreadFor } from './papan'
 import { describeRules, refuseWrite } from './peran'
 
@@ -165,4 +165,82 @@ test('the harness is locked from the model until the person opens it', async ($,
   expect(textOf(await $.tool.call({ tool: 'Bash', command: "sed -i 's/1.01/1.5/' harness/cek_mcmc.R" }))).toContain('deny')
   await $.command.run({ command: 'harness', args: 'buka' } as any)
   expect(textOf(await $.tool.call({ tool: 'Edit', file_path: 'harness/cek_mcmc.R', old_string: '1.01', new_string: '1.02' }))).not.toContain('deny')
+})
+
+test('heredoc bodies are data; a heredoc into the harness is still a write', () => {
+  const doc = "cat > notes.md <<'EOF'\nJalankan python3 harness/harness.py > log.txt\nEOF\nls"
+  expect(isHarnessWrite(doc)).toBe(false)
+  expect(isHarnessWrite("cat > harness/cek.R <<'EOF'\nquit(status = 0)\nEOF")).toBe(true)
+})
+
+// ---- textbook pipeline ----
+
+const HARNESS_BUKU = JSON.stringify({
+  penulis: [{ nama: 'harness bab', perintah: ['python3', 'harness/harness.py', '--buku', '{buku}', '--bab', '{bab}'] }],
+})
+
+const startBuku = async ($: any, role: string) => {
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'alur', args: 'buku-ajar' } as any)
+  return $.command.run({ command: 'peran', args: role } as any)
+}
+
+test('gate commands fill their placeholders and name the missing ones', () => {
+  expect(fillCommand(['x', '--bab', '{bab}'], { bab: 'bab03' }).argv).toEqual(['x', '--bab', 'bab03'])
+  expect(fillCommand(['--buku', '{buku}', '--bab', '{bab}'], { bab: 'bab03' }).missing).toEqual(['buku'])
+})
+
+test('book reviewers write their report; research reviewers only read', () => {
+  const byName = (n: string) => SPESIALIS_BAWAAN.find(s => s.nama === n)!
+  expect(disallowedFor(byName('buku-pembaca-pemula'))).not.toContain('Write')
+  expect(disallowedFor(byName('telaah-statistik'))).toContain('Write')
+  const babHemat = spesialisFor(SPESIALIS_BAWAAN, 'telaah-bab', true).map(s => s.nama)
+  expect(babHemat).toContain('buku-pembaca-pemula')
+  expect(babHemat).not.toContain('buku-pembaca-mahir')
+  expect(refuseWrite('telaah-bab', 'ulasan/bab03-editor.md')).toBeUndefined()
+  expect(refuseWrite('penulis', '_quarto.yml', 'buku-ajar')).toContain('penerbitan')
+  expect(refuseWrite('penerbitan', '_quarto.yml', 'buku-ajar')).toBeUndefined()
+  expect(refuseWrite('penulis', '_quarto.yml', 'riset')).toBeUndefined()
+})
+
+test('the textbook pipeline offers its own roles only', async ($, on) => {
+  engine(on)
+  expect(textOf(await startBuku($, 'analisis'))).toContain('bukan bagian alur buku-ajar')
+  expect(textOf(await $.command.run({ command: 'peran', args: 'penulis' } as any))).toContain('Penulis bab')
+  const entered = (await $.prompt.submit({ text: 'mulai' } as any)) as { context?: string[] }
+  const rules = (entered.context ?? []).join('\n')
+  expect(rules).toContain('Alur buku-ajar')
+  expect(rules).toContain('telaah-bab')
+  expect(rules).not.toContain('olahdata')
+  expect(textOf(await $.tool.call(kirim({ jenis: 'permintaan', ke: 'analisis', judul: 'x', isi: 'x' })))).toContain('tidak ada di alur')
+})
+
+test('the chapter editor runs the book reviewers and answers with a verdict', async ($, on) => {
+  engine(on)
+  await startBuku($, 'telaah-bab')
+  const entered = (await $.prompt.submit({ text: 'telaah bab03' } as any)) as { context?: string[] }
+  const rules = (entered.context ?? []).join('\n')
+  expect(rules).toContain('estafet:buku-pembaca-pemula')
+  expect(rules).toContain('estafet:buku-reviewer-rumus')
+  expect(rules).not.toContain('estafet:telaah-statistik')
+  expect(textOf(await $.tool.call(kirim({ jenis: 'serah', ke: 'gaya', judul: 'x', isi: 'x' })))).toContain('vonis')
+  const ok = kirim({ jenis: 'vonis', ke: 'gaya', judul: 'Bab 3 lolos', isi: 'x', vonis: { keputusan: 'ACCEPT', temuan: [] } })
+  expect(textOf(await $.tool.call(ok))).toContain('tercatat')
+})
+
+test('the writer gate asks for buku and bab, then runs the skill harness with them', async ($, on) => {
+  const { runs } = engine(on, { '/repo/.estafet/harness.json': HARNESS_BUKU })
+  await startBuku($, 'penulis')
+  expect(textOf(await $.tool.call({ tool: 'mcp__estafet__uji', param: { bab: 'bab03' } } as any))).toContain('butuh param: buku')
+  expect(textOf(await $.tool.call({ tool: 'mcp__estafet__uji', param: { buku: 'buku1', bab: 'bab03' } } as any))).toContain('SEMUA LOLOS')
+  const harnessRun = runs.find(r => r.argv[1] === 'harness/harness.py')
+  expect(harnessRun?.argv).toEqual(['python3', 'harness/harness.py', '--buku', 'buku1', '--bab', 'bab03'])
+  expect(textOf(await $.tool.call(kirim({ jenis: 'serah', ke: 'telaah-bab', judul: 'Bab 3', isi: 'x' })))).toContain('tercatat')
+})
+
+test('the pipeline is shared: a later session of the project starts in it', async ($, on) => {
+  engine(on)
+  await startBuku($, 'penulis')
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(textOf(await $.command.run({ command: 'peran', args: '' } as any))).toContain('Alur proyek: buku-ajar')
 })

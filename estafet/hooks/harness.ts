@@ -24,6 +24,25 @@ export const parseHarness = (text: string): Harness => {
   return out
 }
 
+/**
+ * Fills {name} placeholders in a gate's command from the uji tool's param.
+ * Returns the names it could not fill, so the caller can ask for them.
+ */
+export const fillCommand = (perintah: readonly string[], param: Record<string, string>): { argv: string[]; missing: string[] } => {
+  const missing = new Set<string>()
+  const argv = perintah.map(arg =>
+    arg.replace(/\{([a-zA-Z_][\w-]*)\}/g, (whole, name: string) => {
+      const value = param[name]
+      if (value === undefined || value === '') {
+        missing.add(name)
+        return whole
+      }
+      return value
+    }),
+  )
+  return { argv, missing: [...missing] }
+}
+
 /** Why the sender may not hand off yet, or undefined when its gates allow it. */
 export const refuseByGate = (gates: Gerbang[] | undefined, peran: EstafetPeran, last: EstafetGerbang | undefined, lastChangeAt: number): string | undefined => {
   if (gates === undefined || gates.length === 0) return undefined
@@ -51,9 +70,18 @@ export const isHarnessPath = (path: string) => segments(path).some(s => s === 'h
 
 const WRITE_OP = String.raw`(?:>>?|\btee\b|\bsed\s+-i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bchmod\b|\bln\b|\bperl\s+-p?i)`
 const HARNESS_TARGET = String.raw`(?:^|[\s'"=/])(?:harness|\.estafet)/`
+/**
+ * Drops heredoc bodies: text written into a file is data, not a command. The
+ * heredoc's own line (cat > harness/x <<EOF) stays and is still checked.
+ */
+export const stripHeredocs = (command: string): string =>
+  command.replace(/(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n\s*\3\s*(?=\n|$)/g, '$1')
+
 /** Best effort: a shell command that writes into harness/ or .estafet/. */
 export const isHarnessWrite = (command: string) =>
-  command.split(/[;&|\n]+/).some(part => new RegExp(WRITE_OP).test(part) && new RegExp(HARNESS_TARGET).test(part))
+  stripHeredocs(command)
+    .split(/[;&|\n]+/)
+    .some(part => new RegExp(WRITE_OP).test(part) && new RegExp(HARNESS_TARGET).test(part))
 
 /** A shell command that may change files: it makes an earlier gate run stale. */
 export const isChangingCommand = (command: string) =>

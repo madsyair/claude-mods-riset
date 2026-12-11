@@ -1,0 +1,16 @@
+{
+  "_catatan": "Alur buku ajar. Gerbang memanggil harness skill buku-ajar (siapkan_proyek.py menyalinnya ke harness/). {buku} dan {bab} diisi dari param alat uji, misalnya { \"buku\": \"buku1\", \"bab\": \"bab03\" }. Peran tanpa gerbang (perencana-buku, telaah-bab) bebas menyerahkan.",
+  "penulis": [
+    { "nama": "harness bab (draf)", "perintah": ["python3", "harness/harness.py", "--buku", "{buku}", "--bab", "{bab}"], "timeoutDetik": 900 }
+  ],
+  "gaya": [
+    { "nama": "harness bab (draf)", "perintah": ["python3", "harness/harness.py", "--buku", "{buku}", "--bab", "{bab}"], "timeoutDetik": 900 },
+    { "nama": "harness bab (tahap akhir)", "perintah": ["python3", "harness/harness.py", "--buku", "{buku}", "--bab", "{bab}", "--tahap", "akhir"], "timeoutDetik": 900 }
+  ],
+  "kunci": [
+    { "nama": "harness bab kunci", "perintah": ["python3", "harness/harness.py", "--buku", "{buku}", "--bab", "{bab}"], "timeoutDetik": 900 }
+  ],
+  "penerbitan": [
+    { "nama": "render dan gerbang render", "perintah": ["python3", "harness/harness.py", "--buku", "{buku}", "--bab", "{bab}", "--render"], "timeoutDetik": 1800 }
+  ]
+}

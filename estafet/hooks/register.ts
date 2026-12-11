@@ -1,11 +1,11 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { EstafetGerbang, EstafetMode, EstafetPeran, EstafetSesi } from '../types'
-import { agentPrompt, checkSpesialis, mergeSpesialis, SPESIALIS_BAWAAN, spesialisFor } from './agen'
+import type { EstafetAlur, EstafetGerbang, EstafetMode, EstafetPeran, EstafetSesi } from '../types'
+import { agentPrompt, checkSpesialis, disallowedFor, mergeSpesialis, SPESIALIS_BAWAAN, spesialisFor } from './agen'
 import type { Spesialis } from './agen'
 import {
-  AGEN_FILE, formatGateRun, HARNESS_FILE, isChangingCommand, isHarnessPath, isHarnessWrite, parseHarness,
+  AGEN_FILE, fillCommand, formatGateRun, HARNESS_FILE, isChangingCommand, isHarnessPath, isHarnessWrite, parseHarness,
   refuseByGate, summarizeGate, tailOutput,
 } from './harness'
 import type { Harness } from './harness'
@@ -14,30 +14,48 @@ import {
   PAPAN_KOSONG, pruneRegistry, registryKey, setRead, unreadFor,
 } from './papan'
 import type { Jenis, Papan, Pesan, Registri, Vonis } from './papan'
-import { describeRules, isReviewRole, MODE, PERAN, refuseWrite, SEMUA_MODE, SEMUA_PERAN } from './peran'
+import { ALUR, describeRules, isReviewRole, MODE, PERAN, refuseWrite, SEMUA_ALUR, SEMUA_MODE, SEMUA_PERAN } from './peran'
 
 const POLL_MS = 20_000
 const TOOL_KIRIM = 'mcp__estafet__kirim' as const
 const TOOL_BACA = 'mcp__estafet__baca' as const
 const TOOL_UJI = 'mcp__estafet__uji' as const
-const TEMPLATES: [string, string][] = [
-  ['harness.json', HARNESS_FILE],
-  ['agen.json', AGEN_FILE],
-  ['cek_raw_hash.R', 'harness/cek_raw_hash.R'],
-  ['cek_mcmc.R', 'harness/cek_mcmc.R'],
-  ['cek_angka.R', 'harness/cek_angka.R'],
-]
+/** Template files /harness init writes for each pipeline: [file in hooks/templat, path in the project]. */
+const TEMPLATES: Record<EstafetAlur, [string, string][]> = {
+  riset: [
+    ['harness.json', HARNESS_FILE],
+    ['agen.json', AGEN_FILE],
+    ['cek_raw_hash.R', 'harness/cek_raw_hash.R'],
+    ['cek_mcmc.R', 'harness/cek_mcmc.R'],
+    ['cek_angka.R', 'harness/cek_angka.R'],
+  ],
+  'buku-ajar': [
+    ['harness-buku.json', HARNESS_FILE],
+    ['agen.json', AGEN_FILE],
+  ],
+}
+const alurKey = (projectKey: string) => `alur:${projectKey}`
 
 const SESI_AWAL: EstafetSesi = {
+  alur: 'riset',
   peran: 'bebas', mode: 'standar', projectKey: '', cwd: '', announced: '', lastUnread: 0, lastChangeAt: 0, isHarnessUnlocked: false,
 }
-const sesi = atom({ plugin: 'estafet', key: 'sesi' } as const, SESI_AWAL, { shape: 'sesi-2' })
+const sesi = atom({ plugin: 'estafet', key: 'sesi' } as const, SESI_AWAL, { shape: 'sesi-3' })
 
 /** Specialist agent names registered this load, per review role. Rebuilt at every session.start. */
 let registeredAgents: { spesialis: Spesialis; agent: string }[] = []
 
 const isPeran = (v: string): v is EstafetPeran => (SEMUA_PERAN as readonly string[]).includes(v)
 const isMode = (v: string): v is EstafetMode => (SEMUA_MODE as readonly string[]).includes(v)
+const isAlur = (v: string): v is EstafetAlur => (SEMUA_ALUR as readonly string[]).includes(v)
+
+const loadAlur = async ($: EngineInterface, projectKey: string): Promise<EstafetAlur> => {
+  const stored = (await $.store.get(alurKey(projectKey))) as string | undefined
+  return stored !== undefined && isAlur(stored) ? stored : 'riset'
+}
+
+const listRoles = (alur: EstafetAlur) =>
+  ALUR[alur].map(p => `  ${p.padEnd(15)} ${PERAN[p].label} (mode bawaan ${PERAN[p].modeBawaan})`).join('\n')
 const nowText = () => new Date().toISOString().slice(0, 16).replace('T', ' ')
 
 // ---- shared store -------------------------------------------------------
@@ -100,7 +118,7 @@ const registerSpesialis = async ($: EngineInterface, cwd: string) => {
       description: `Penelaah spesialis estafet (${s.untuk.join(', ')}): ${s.fokus}`,
       prompt: agentPrompt(s),
       model: s.model,
-      disallowedTools: ['Edit', 'Write', 'NotebookEdit', TOOL_KIRIM],
+      disallowedTools: disallowedFor(s),
     })
     out.push({ spesialis: s, agent })
   }
@@ -140,6 +158,7 @@ type KirimInput = { jenis?: string; ke: string; judul: string; isi: string; berk
 const refuseKirim = async ($: EngineInterface, s: EstafetSesi, input: KirimInput, jenis: Jenis) => {
   if (!isPeran(input.ke) || input.ke === 'bebas') return `peran tujuan tidak dikenal: ${input.ke}. Pilih: ${SEMUA_PERAN.filter(p => p !== 'bebas').join(', ')}.`
   if (s.projectKey === '') return 'proyek belum dikenali; mulai ulang sesi.'
+  if (!ALUR[s.alur].includes(input.ke)) return `peran ${input.ke} tidak ada di alur ${s.alur}. Peran alur ini: ${ALUR[s.alur].filter(p => p !== 'bebas').join(', ')}.`
   if (isReviewRole(s.peran) && jenis === 'serah') return `peran ${s.peran} mengirim jenis "vonis", bukan "serah".`
   if (jenis === 'vonis') {
     const why = checkVonis(input.vonis)
@@ -167,14 +186,17 @@ const deliverNow = async ($: EngineInterface, s: EstafetSesi, pesan: Pesan) => {
   return false
 }
 
-const runGates = async ($: EngineInterface, s: EstafetSesi): Promise<EstafetGerbang | string> => {
+const runGates = async ($: EngineInterface, s: EstafetSesi, param: Record<string, string>): Promise<EstafetGerbang | string> => {
   const harness = await loadHarness($, s.cwd)
   const gates = harness[s.peran] ?? []
   if (gates.length === 0) return `Peran ${s.peran} belum punya gerbang di ${HARNESS_FILE}. Jalankan /harness init untuk templat, atau serahkan tanpa gerbang.`
+  const filled = gates.map(g => ({ g, ...fillCommand(g.perintah, param) }))
+  const missing = [...new Set(filled.flatMap(f => f.missing))]
+  if (missing.length > 0) return `Gerbang peran ${s.peran} butuh param: ${missing.join(', ')}. Panggil mcp__estafet__uji lagi dengan param, misalnya {"param": {${missing.map(m => `"${m}": "..."`).join(', ')}}}.`
   const hasil = []
-  for (const g of gates) {
+  for (const { g, argv } of filled) {
     const ran = await $.process
-      .run(g.perintah, { cwd: s.cwd, timeoutMs: (g.timeoutDetik ?? 300) * 1000 })
+      .run(argv, { cwd: s.cwd, timeoutMs: (g.timeoutDetik ?? 300) * 1000 })
       .catch((err: unknown) => ({ exitCode: -1, stdout: '', stderr: String(err) }))
     hasil.push({ nama: g.nama, isLolos: ran.exitCode === 0, ringkas: tailOutput(ran.stdout, ran.stderr) })
   }
@@ -184,7 +206,7 @@ const runGates = async ($: EngineInterface, s: EstafetSesi): Promise<EstafetGerb
 const guardPath = async ($: EngineInterface, path: string) => {
   const s = await read($, sesi)
   if (!s.isHarnessUnlocked && isHarnessPath(path)) return `${path} adalah harness; model tidak boleh mengubah gerbangnya sendiri. Minta pengguna menjalankan /harness buka.`
-  return refuseWrite(s.peran, path)
+  return refuseWrite(s.peran, path, s.alur)
 }
 const markChanged = ($: EngineInterface) => update($, sesi, s => ({ ...s, lastChangeAt: Date.now() }))
 
@@ -194,9 +216,11 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     const projectKey = await findProjectKey($, e.cwd)
-    await update($, sesi, s => ({ ...s, projectKey, cwd: e.cwd }))
+    const alur = await loadAlur($, projectKey).catch(() => 'riset' as const)
+    await update($, sesi, s => ({ ...s, projectKey, cwd: e.cwd, alur }))
 
-    await $.command.register({ name: 'peran', description: `Set this session's research role: ${SEMUA_PERAN.join(' | ')}` })
+    await $.command.register({ name: 'alur', description: `Set the project's pipeline: ${SEMUA_ALUR.join(' | ')}` })
+    await $.command.register({ name: 'peran', description: "Set this session's role in the project's pipeline (/peran alone lists them)" })
     await $.command.register({ name: 'mode', description: `Set the work mode: ${SEMUA_MODE.join(' | ')}` })
     await $.command.register({ name: 'estafet', description: 'Show the hand-off board; "/estafet agen" reloads and lists reviewer subagents' })
     await $.command.register({ name: 'harness', description: 'Harness gates: init | buka | tutup | status' })
@@ -241,8 +265,11 @@ export const register: Register = on => {
     })
     await $.tool.register({
       name: 'uji',
-      description: `Run this role's harness gates from ${HARNESS_FILE} and record the outcome. A passing run is required before a "serah" hand-off.`,
-      inputSchema: { type: 'object', properties: {} },
+      description: `Run this role's harness gates from ${HARNESS_FILE} and record the outcome. A passing run is required before a "serah" hand-off. Gates may need param values for {placeholders}, such as buku and bab.`,
+      inputSchema: {
+        type: 'object',
+        properties: { param: { type: 'object', additionalProperties: { type: 'string' }, description: 'Values for {placeholders} in the gate commands, e.g. {"buku": "buku1", "bab": "bab03"}' } },
+      },
     })
     const agentErrors = await registerSpesialis($, e.cwd).catch((err: unknown) => [String(err)])
     if (agentErrors.length > 0) $.ui.toast(`estafet: ${AGEN_FILE} bermasalah: ${agentErrors.join(' ')}`)
@@ -252,6 +279,8 @@ export const register: Register = on => {
         const s = await read($, sesi)
         if (s.peran === 'bebas' || s.projectKey === '') return showStatus($, s, 0)
         await heartbeat($, s)
+        const alur = await loadAlur($, s.projectKey)
+        if (alur !== s.alur) await update($, sesi, cur => ({ ...cur, alur, announced: '' }))
         const unread = unreadFor(await loadBoard($, s.projectKey), s.peran).length
         if (unread > s.lastUnread) $.ui.toast(`estafet: ${unread} serah-terima menunggu peran ${s.peran}`)
         await update($, sesi, cur => ({ ...cur, lastUnread: unread }))
@@ -271,14 +300,29 @@ export const register: Register = on => {
 
   on('command.run', { command: 'peran' }, async ($, e) => {
     const arg = e.args.trim()
-    if (!isPeran(arg)) {
-      const list = SEMUA_PERAN.map(p => `  ${p.padEnd(15)} ${PERAN[p].label} (mode bawaan ${PERAN[p].modeBawaan})`).join('\n')
-      return { text: `Pakai: /peran <nama>\n${list}` }
+    const { alur } = await read($, sesi)
+    if (!isPeran(arg) || !ALUR[alur].includes(arg)) {
+      const head = isPeran(arg) ? `Peran ${arg} bukan bagian alur ${alur}; ganti alur dengan /alur.\n` : ''
+      return { text: `${head}Alur proyek: ${alur}. Pakai: /peran <nama>\n${listRoles(alur)}` }
     }
     const s = await update($, sesi, cur => ({ ...cur, peran: arg, mode: PERAN[arg].modeBawaan }))
     await heartbeat($, s).catch(() => undefined)
     showStatus($, s, 0)
     return { text: `Peran: ${arg} (${PERAN[arg].label}), mode ${s.mode}. Aturannya dikirim ke model bersama prompt berikutnya.` }
+  })
+
+  on('command.run', { command: 'alur' }, async ($, e) => {
+    const arg = e.args.trim()
+    const s = await read($, sesi)
+    if (!isAlur(arg)) return { text: `Alur proyek: ${s.alur}. Pakai: /alur <${SEMUA_ALUR.join('|')}>\n${listRoles(s.alur)}` }
+    await $.store.set(alurKey(s.projectKey), arg)
+    const keep = ALUR[arg].includes(s.peran)
+    const updated = await update($, sesi, cur => ({ ...cur, alur: arg, announced: '', ...(keep ? {} : { peran: 'bebas' as const, mode: 'standar' as const }) }))
+    showStatus($, updated, 0)
+    return {
+      text: `Alur proyek: ${arg} (berlaku untuk semua sesi proyek ini).${keep ? '' : ' Peran sesi ini dilepas karena tidak ada di alur baru.'}\nPeran alur ini:\n${listRoles(arg)}\n` +
+        `Jalankan /harness init untuk templat gerbang alur ini.`,
+    }
   })
 
   on('command.run', { command: 'mode' }, async ($, e) => {
@@ -302,7 +346,7 @@ export const register: Register = on => {
     const now = Date.now()
     const open = Object.values(reg).filter(r => now - r.lastSeen < 90_000).map(r => r.peran)
     return {
-      text: `Proyek: ${s.projectKey}\nPeran ${s.peran}, mode ${s.mode}. Sesi terbuka: ${open.length === 0 ? '-' : open.join(', ')}\n` +
+      text: `Proyek: ${s.projectKey} (alur ${s.alur})\nPeran ${s.peran}, mode ${s.mode}. Sesi terbuka: ${open.length === 0 ? '-' : open.join(', ')}\n` +
         `${s.gerbang ? `Gerbang terakhir: ${summarizeGate(s.gerbang)}\n` : ''}${formatBoard(await loadBoard($, s.projectKey), s.peran)}`,
     }
   })
@@ -316,13 +360,13 @@ export const register: Register = on => {
     }
     if (arg === 'init') {
       const made: string[] = []
-      for (const [from, to] of TEMPLATES) {
+      for (const [from, to] of TEMPLATES[s.alur]) {
         const target = `${s.cwd}/${to}`
         if ((await $.fs.stat(target).catch(() => undefined)) !== undefined) continue
         await $.fs.write(target, await $.fs.read(`${$.plugin.root}/hooks/templat/${from}`))
         made.push(to)
       }
-      return { text: made.length === 0 ? 'Semua berkas harness sudah ada; tidak ada yang ditimpa.' : `Dibuat: ${made.join(', ')}. Sesuaikan perintahnya dengan proyek (perlu /harness buka untuk menyunting lewat Claude).` }
+      return { text: made.length === 0 ? 'Semua berkas harness sudah ada; tidak ada yang ditimpa.' : `Alur ${s.alur}. Dibuat: ${made.join(', ')}. Sesuaikan perintahnya dengan proyek (perlu /harness buka untuk menyunting lewat Claude).` }
     }
     const harness = await loadHarness($, s.cwd).catch((err: unknown) => String(err))
     const gates = typeof harness === 'string' ? harness : Object.entries(harness).map(([p, g]) => `  ${p}: ${g?.map(x => x.nama).join(', ')}`).join('\n') || '  (belum ada; /harness init)'
@@ -334,8 +378,8 @@ export const register: Register = on => {
     if (e.command !== undefined || e.isMeta === true) return next(e)
     const s = await read($, sesi)
     const extra: string[] = []
-    const signature = `${s.peran}:${s.mode}`
-    if (signature !== s.announced && signature !== 'bebas:standar') extra.push(describeRules(s.peran, s.mode, agentsFor(s.peran, s.mode)))
+    const signature = `${s.alur}:${s.peran}:${s.mode}`
+    if (signature !== s.announced && !(s.peran === 'bebas' && s.mode === 'standar')) extra.push(describeRules(s.peran, s.mode, agentsFor(s.peran, s.mode), s.alur))
     if (s.peran !== 'bebas' && s.projectKey !== '') {
       const inbox = await changeStore($, boardKey(s.projectKey), PAPAN_KOSONG, (papan: Papan) => {
         const list = unreadFor(papan, s.peran)
@@ -384,9 +428,9 @@ export const register: Register = on => {
     return { result: mine.length === 0 ? `Belum ada serah-terima untuk peran ${s.peran}.` : mine.map(formatMessage).join('\n\n---\n\n') }
   })
 
-  on('tool.run', { tool: TOOL_UJI }, async $ => {
+  on('tool.run', { tool: TOOL_UJI }, async ($, e) => {
     const s = await read($, sesi)
-    const run = await runGates($, s).catch((err: unknown) => `Harness gagal dibaca: ${String(err)}`)
+    const run = await runGates($, s, e.param ?? {}).catch((err: unknown) => `Harness gagal dibaca: ${String(err)}`)
     if (typeof run === 'string') return { result: run }
     const updated = await update($, sesi, cur => ({ ...cur, gerbang: run }))
     showStatus($, updated, 0)
