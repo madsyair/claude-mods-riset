@@ -1,0 +1,7 @@
+{
+  "name": "penjaga-token",
+  "version": "0.1.0",
+  "description": "Blocks reads of forbidden folders (references, archive, old, backup, draft-lama) and whole reads of files over 500 lines.",
+  "types": "./types/index.d.ts",
+  "license": "MIT"
+}

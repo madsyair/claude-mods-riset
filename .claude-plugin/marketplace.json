@@ -1,0 +1,8 @@
+{
+  "name": "claude-mods-riset",
+  "owner": { "name": "madsyair" },
+  "plugins": [
+    { "name": "estafet", "source": "./estafet", "description": "Research pipeline across Claude Code sessions: roles, work modes, hand-offs, harness gates and specialist reviewer subagents." },
+    { "name": "penjaga-token", "source": "./penjaga-token", "description": "Blocks reads of forbidden folders and whole reads of files over 500 lines." }
+  ]
+}

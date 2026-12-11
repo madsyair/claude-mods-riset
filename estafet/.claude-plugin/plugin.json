@@ -1,0 +1,7 @@
+{
+  "name": "estafet",
+  "version": "0.2.0",
+  "description": "Research pipeline across sessions (plan, data, code, analysis, result review, writing, writing review): role rules, work modes from hemat to maksimal, and hand-offs between sessions.",
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

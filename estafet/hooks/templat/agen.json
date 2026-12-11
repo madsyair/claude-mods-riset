@@ -1,0 +1,14 @@
+{
+  "_catatan": "Subagen penelaah tambahan khusus proyek ini. Nama yang sama dengan bawaan menggantikannya. Model: haiku, sonnet, atau opus. untuk: telaah-hasil dan/atau telaah-tulisan.",
+  "spesialis": [
+    {
+      "nama": "telaah-sae",
+      "untuk": ["telaah-hasil", "telaah-tulisan"],
+      "model": "opus",
+      "fokus": "Kebenaran model Small Area Estimation: Fay-Herriot, pemulusan varians sampling, benchmarking.",
+      "periksa": "varians sampling langsung dihitung dengan bobot survei, model area-level sesuai rumus Fay-Herriot, estimator MSE sesuai, hasil dibandingkan dengan estimasi langsung, area tanpa sampel ditangani dengan benar.",
+      "bukan": "bahasa, struktur naskah.",
+      "skill": ["bayesian-workflow"]
+    }
+  ]
+}

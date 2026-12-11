@@ -1,0 +1,17 @@
+{
+  "_catatan": "Gerbang per peran. Setiap gerbang lolos bila perintahnya keluar dengan kode 0. Sesuaikan nama berkas dengan proyek Anda. Hapus peran yang tidak perlu gerbang.",
+  "olahdata": [
+    { "nama": "data mentah utuh", "perintah": ["Rscript", "harness/cek_raw_hash.R"] }
+  ],
+  "koding": [
+    { "nama": "uji unit", "perintah": ["Rscript", "-e", "testthat::test_dir('tests/testthat', stop_on_failure = TRUE)"], "timeoutDetik": 600 }
+  ],
+  "analisis": [
+    { "nama": "data mentah utuh", "perintah": ["Rscript", "harness/cek_raw_hash.R"] },
+    { "nama": "diagnostik MCMC", "perintah": ["Rscript", "harness/cek_mcmc.R", "results/diagnostik.json"] }
+  ],
+  "tulis": [
+    { "nama": "render naskah", "perintah": ["quarto", "render", "naskah.qmd"], "timeoutDetik": 900 },
+    { "nama": "angka dari kode", "perintah": ["Rscript", "harness/cek_angka.R", "naskah.qmd", "results"] }
+  ]
+}
